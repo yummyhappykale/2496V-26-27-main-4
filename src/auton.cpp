@@ -35,23 +35,30 @@ void autonomous() {
 //            drivePID(1000, 127, 5000, 0, 700, 15, 50, 30, -1, 0);       (10 Parameters MAX)
 //            drivePID(1000, 127, 5000, 0, 700);                          (5 Parameters REQUIRED)
 //---------------------------------------------------------------------------------------------------------------------------------------
-//drivePID_distance(Target, Maxspeed, Timeout, Distance from Wall, 0 = Left Sensor/1 = Right Sensor, When To Start Slow Down, chainValue, Error Width, Time Within Error, Min Speed, Trigger Distance, Speed) 
-//LEFT AND RIGHT DISTANCE SENSORS, MUST CHANGE PARAMETER
+//drivePID_distance(Target, Maxspeed, Timeout, Distance from Wall, 0 = Left Sensor/1 = Right Sensor, When To Start Slow Down, chainValue, Error Width, Time Within Error, Min Speed, Trigger Distance, Speed)
+// Side sensors steer while driving to maintain the requested wall gap in mm; this is distance holding, not a separate angle target. Below target steers away; above target steers toward the wall.
+// 0 selects Distance_PORTL; 1 selects Distance_PORTR. Set the port defines in robot.cpp to match the actual wiring.
 //
 //            drivePID_distance(1000, 127, 5000, 360, 0, 700, 0, 15, 50, 30, -1, 0);       (12 Parameters MAX)
 //            drivePID_distance(1000, 127, 5000, 360, 0, 700);                             (6 Parameters REQUIRED)
 //---------------------------------------------------------------------------------------------------------------------------------------
-//drivePID_distancefront(Target, Maxspeed, Timeout, Distance from Wall, When To Start Slow Down, chainValue, Error Width, Time Within Error, Min Speed, Trigger Distance, Speed)
-// FRONT DISTANCE SENSOR
+//drivePID_distancefront(Target, Maxspeed, Timeout, Stop Distance from Wall, When To Start Slow Down, chainValue, Error Width, Time Within Error, Min Speed, Trigger Distance, Speed)
+// Drives forward, then makes a strong straight correction toward the requested front gap (millimeters).
+// The final correction can run for up to 1500 ms and settles within 15 mm of the target.
+// Set Distance_PORTF in robot.cpp to the front sensor's actual smart port.
 //
 //            drivePID_distancefront(1000, 127, 5000, 360, 700, 0, 15, 50, 30, -1, 0);       (11 Parameters MAX)
 //            drivePID_distancefront(1000, 127, 5000, 360, 700);                             (5 Parameters REQUIRED)
+// Example: drivePID_distancefront(1000, 80, 2000, 150, 700); // forward, stop about 150 mm from the wall
 //---------------------------------------------------------------------------------------------------------------------------------------
-//drivePID_distanceback(Target, Maxspeed, Timeout, Distance from Wall, When To Start Slow Down, chainValue, Error Width, Time Within Error, Min Speed, Trigger Distance, Speed)
-// BACK DISTANCE SENSOR
+//drivePID_distanceback(Target, Maxspeed, Timeout, Stop Distance from Wall, When To Start Slow Down, chainValue, Error Width, Time Within Error, Min Speed, Trigger Distance, Speed)
+// Drives backward, then makes a strong straight correction toward the requested back gap (millimeters).
+// The final correction can run for up to 1500 ms and settles within 15 mm of the target.
+// Set Distance_PORTB in robot.cpp to the back sensor's actual smart port.
 //
 //            drivePID_distanceback(1000, 127, 5000, 360, 700, 0, 15, 50, 30, -1, 0);       (11 Parameters MAX)
 //            drivePID_distanceback(1000, 127, 5000, 360, 700);                             (5 Parameters REQUIRED)
+// Example: drivePID_distanceback(-1000, 80, 2000, 150, 700); // backward, stop about 150 mm from the wall
 //---------------------------------------------------------------------------------------------------------------------------------------
 //liftPID(Target, MaxSpeed, Timeout, Decel Point, Error Width, Time Within Error, Min Speed)
 // use this for the Lift motor, not the pneumatic lift solenoid.

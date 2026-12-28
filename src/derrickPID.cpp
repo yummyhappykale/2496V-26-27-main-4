@@ -513,11 +513,9 @@ void drivePID_distance(int desiredValue, int maxSpeed, int timeout, int wallDist
 
             wallError = wallDistanceTarget - wallDistance;
             if (fabs(wallError) > 5) {
-                // Proportional-only steering avoids sharp turns from noisy distance derivatives.
-                wallCorrection = wallError * 0.5;
+                wallCorrection = wallError;
             }
-            double maxWallCorrection = fabs(speed) * 0.3;
-            if (maxWallCorrection > 35) maxWallCorrection = 35;
+            double maxWallCorrection = 60;
             if (wallCorrection > maxWallCorrection) wallCorrection = maxWallCorrection;
             if (wallCorrection < -maxWallCorrection) wallCorrection = -maxWallCorrection;
         }
@@ -534,8 +532,7 @@ void drivePID_distance(int desiredValue, int maxSpeed, int timeout, int wallDist
                 totalCorrection -= directedWallCorrection;
             }
         }
-        double maxCorrection = fabs(speed) * 0.4;
-        if (maxCorrection > 40) maxCorrection = 40;
+        double maxCorrection = 60;
         if (totalCorrection > maxCorrection) totalCorrection = maxCorrection;
         if (totalCorrection < -maxCorrection) totalCorrection = -maxCorrection;
 
@@ -589,6 +586,50 @@ void drivePID_distance(int desiredValue, int maxSpeed, int timeout, int wallDist
 // DRIVE STRAIGHT USING FRONT DISTANCE SENSOR
 //--------------------------------------------------------------------------------------------
 
+static void correctDistanceGap(pros::Distance& sensor, int targetDistance,
+                               int direction, int maxSpeed, int minSpeed,
+                               const char* sensorName)
+{
+    const int correctionTimeout = 1500;
+    const int distanceTolerance = 15;
+    const int requiredStableSamples = 5;
+    int stableSamples = 0;
+    int correctionStartTime = pros::millis();
+
+    while (pros::millis() - correctionStartTime < correctionTimeout) {
+        int measuredDistance = sensor.get();
+        if (measuredDistance <= 0 || measuredDistance > 2000) {
+            chasBrake();
+            con.clear();
+            con.print(0, 0, "%s DISTANCE ERROR", sensorName);
+            con.print(1, 0, "Check sensor/port");
+            return;
+        }
+
+        int distanceError = targetDistance - measuredDistance;
+        if (abs(distanceError) <= distanceTolerance) {
+            chasBrake();
+            stableSamples++;
+            if (stableSamples >= requiredStableSamples) {
+                break;
+            }
+        } else {
+            stableSamples = 0;
+            double correctionSpeed = direction * distanceError;
+            if (fabs(correctionSpeed) < minSpeed) {
+                correctionSpeed = correctionSpeed > 0 ? minSpeed : -minSpeed;
+            }
+            if (correctionSpeed > maxSpeed) correctionSpeed = maxSpeed;
+            if (correctionSpeed < -maxSpeed) correctionSpeed = -maxSpeed;
+            chasMove(correctionSpeed, correctionSpeed);
+        }
+
+        delay(10);
+    }
+
+    chasBrake();
+}
+
 void drivePID_distancefront(int desiredValue, int maxSpeed, int timeout, int wallDistanceTarget, int dec_point, int chainValue, int errorThreshold, int settleCount, int minSpeed, int triggerDist, int triggerSpeed)
 {
     bool enableDrivePID = true;
@@ -598,9 +639,6 @@ void drivePID_distancefront(int desiredValue, int maxSpeed, int timeout, int wal
 
     int count = 0;
     int time = 0;
-
-    double wallPrevError = 0;
-    double wallTotalError = 0;
 
     double driveDelta = fabs((double)desiredValue);
 
@@ -632,6 +670,20 @@ void drivePID_distancefront(int desiredValue, int maxSpeed, int timeout, int wal
     {
         if (time > timeout) {
             enableDrivePID = false;
+        }
+
+        if (wallDistanceTarget != -1) {
+            int wallDistance = distanceSensorF.get();
+            if (wallDistance <= 0 || wallDistance > 2000) {
+                chasBrake();
+                con.clear();
+                con.print(0, 0, "FRONT DISTANCE ERROR");
+                con.print(1, 0, "Check sensor/port");
+                return;
+            }
+            if (desiredValue > 0 && wallDistance <= wallDistanceTarget) {
+                break;
+            }
         }
 
         double chassisLeftPos  = (LF.get_position() + LB.get_position()) / 2.0;
@@ -697,35 +749,7 @@ void drivePID_distancefront(int desiredValue, int maxSpeed, int timeout, int wal
         if (speed > rampedMax)  speed = rampedMax;
         if (speed < -rampedMax) speed = -rampedMax;
 
-        // =====================
-        // WALL FOLLOWING PID (front)
-        // =====================
-        double wallDistance = distanceSensorF.get();
-
-        double wallError = wallDistanceTarget - wallDistance;
-        double wallDerivative = wallError - wallPrevError;
-        wallTotalError += wallError;
-
-        double wallCorrection = wallError * wallKP + wallDerivative * wallKD + wallTotalError * wallKI;
-        if (wallCorrection > 50) wallCorrection = 50;
-        if (wallCorrection < -50) wallCorrection = -50;
-        wallPrevError = wallError;
-
-        // =====================
-        // WALL ENABLE/DISABLE
-        bool wallEnabled = (wallDistanceTarget != -1);
-
-        // =====================
-        // COMBINE CORRECTIONS
-        // =====================
-        double totalCorrection = headingCorrection;
-        if (wallEnabled) {
-            double directedWallCorrection = (desiredValue > 0) ? wallCorrection : -wallCorrection;
-            // front sensor assumed on front side -> always add correction
-            totalCorrection += directedWallCorrection;
-        }
-
-        chasMove(speed + totalCorrection, speed - totalCorrection);
+        chasMove(speed + headingCorrection, speed - headingCorrection);
 
         prevError = error;
 
@@ -752,7 +776,7 @@ void drivePID_distancefront(int desiredValue, int maxSpeed, int timeout, int wal
             con.print(0, 0, "error: %.2f          ", error);
         } else if (time % 100 == 0 && time % 150 != 0){
             con.print(1, 0, "IMU: %.2f          ", imu.get_heading());
-        } else if (time % 150 == 0){
+        } else if (time % 150 == 0 && wallDistanceTarget != -1){
             con.print(2, 0, "distance: %d            ", (int)distanceSensorF.get());
         }
 
@@ -761,6 +785,10 @@ void drivePID_distancefront(int desiredValue, int maxSpeed, int timeout, int wal
     }
 
     chasBrake();
+    if (wallDistanceTarget != -1) {
+        correctDistanceGap(distanceSensorF, wallDistanceTarget, -1,
+                           maxSpeed, minSpeed, "FRONT");
+    }
 }
 
 
@@ -778,9 +806,6 @@ void drivePID_distanceback(int desiredValue, int maxSpeed, int timeout, int wall
     int count = 0;
     int time = 0;
 
-    double wallPrevError = 0;
-    double wallTotalError = 0;
-
     double driveDelta = fabs((double)desiredValue);
 
     double kP = driveKP;
@@ -811,6 +836,20 @@ void drivePID_distanceback(int desiredValue, int maxSpeed, int timeout, int wall
     {
         if (time > timeout) {
             enableDrivePID = false;
+        }
+
+        if (wallDistanceTarget != -1) {
+            int wallDistance = distanceSensorB.get();
+            if (wallDistance <= 0 || wallDistance > 2000) {
+                chasBrake();
+                con.clear();
+                con.print(0, 0, "BACK DISTANCE ERROR");
+                con.print(1, 0, "Check sensor/port");
+                return;
+            }
+            if (desiredValue < 0 && wallDistance <= wallDistanceTarget) {
+                break;
+            }
         }
 
         double chassisLeftPos  = (LF.get_position() + LB.get_position()) / 2.0;
@@ -876,35 +915,7 @@ void drivePID_distanceback(int desiredValue, int maxSpeed, int timeout, int wall
         if (speed > rampedMax)  speed = rampedMax;
         if (speed < -rampedMax) speed = -rampedMax;
 
-        // =====================
-        // WALL FOLLOWING PID (back)
-        // =====================
-        double wallDistance = distanceSensorB.get();
-
-        double wallError = wallDistanceTarget - wallDistance;
-        double wallDerivative = wallError - wallPrevError;
-        wallTotalError += wallError;
-
-        double wallCorrection = wallError * wallKP + wallDerivative * wallKD + wallTotalError * wallKI;
-        if (wallCorrection > 50) wallCorrection = 50;
-        if (wallCorrection < -50) wallCorrection = -50;
-        wallPrevError = wallError;
-
-        // =====================
-        // WALL ENABLE/DISABLE
-        bool wallEnabled = (wallDistanceTarget != -1);
-
-        // =====================
-        // COMBINE CORRECTIONS
-        // =====================
-        double totalCorrection = headingCorrection;
-        if (wallEnabled) {
-            double directedWallCorrection = (desiredValue > 0) ? wallCorrection : -wallCorrection;
-            // back sensor assumed on back side -> subtract correction
-            totalCorrection -= directedWallCorrection;
-        }
-
-        chasMove(speed + totalCorrection, speed - totalCorrection);
+        chasMove(speed + headingCorrection, speed - headingCorrection);
 
         prevError = error;
 
@@ -931,7 +942,7 @@ void drivePID_distanceback(int desiredValue, int maxSpeed, int timeout, int wall
             con.print(0, 0, "error: %.2f          ", error);
         } else if (time % 100 == 0 && time % 150 != 0){
             con.print(1, 0, "IMU: %.2f          ", imu.get_heading());
-        } else if (time % 150 == 0){
+        } else if (time % 150 == 0 && wallDistanceTarget != -1){
             con.print(2, 0, "distance: %d            ", (int)distanceSensorB.get());
         }
 
@@ -940,6 +951,10 @@ void drivePID_distanceback(int desiredValue, int maxSpeed, int timeout, int wall
     }
 
     chasBrake();
+    if (wallDistanceTarget != -1) {
+        correctDistanceGap(distanceSensorB, wallDistanceTarget, 1,
+                           maxSpeed, minSpeed, "BACK");
+    }
 }
 
 

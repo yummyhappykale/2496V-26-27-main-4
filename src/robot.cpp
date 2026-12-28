@@ -14,16 +14,18 @@
 #define INTAKE_PORT 13
 #define lift_PORT1 18 //updated
 #define lift_PORT2 17 //updated 
-#define Distance_PORTL 2 //none for now
+#define Distance_PORTL 2 // change to the smart port used by the left sensor
 #define Distance_PORTR 3
-// Front/back distance sensor ports (set to unused ports by default)
+#define Distance_PORTF 4 // change to the smart port used by the front sensor
+#define Distance_PORTB 5 // change to the smart port used by the back sensor
 
 //other sub
 
 // rotation sensors
 pros::Distance distanceSensorL(Distance_PORTL);
 pros::Distance distanceSensorR(Distance_PORTR);
-// optional front/back sensors (default to same ports as left/right until hardware configured)
+pros::Distance distanceSensorF(Distance_PORTF);
+pros::Distance distanceSensorB(Distance_PORTB);
 
 //okay man
 // chassis motors
